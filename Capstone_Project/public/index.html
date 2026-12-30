@@ -1,0 +1,79 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Exam hall</title>
+<style>
+:root{color-scheme:light dark}body{font:16px/1.5 Georgia,serif;max-width:46rem;margin:auto;padding:1rem}
+input,textarea,button{font:inherit;padding:.4rem;margin:.2rem 0}input:not([type]),input[type=email],input[type=password],textarea{width:100%;box-sizing:border-box}
+fieldset{border:0;border-top:1px solid #888;padding:.8rem 0}label{display:block}
+#timer{position:sticky;top:0;background:#14396b;color:#fff;padding:.5rem;font-size:1.4rem;text-align:right}
+</style>
+<h1>Exam hall</h1><div id="app"></div>
+<script>
+let token, user, tick;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+async function api(url, body) {
+  const r = await fetch('/api' + url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { Authorization: 'Bearer ' + token } });
+  const j = await r.json();
+  if (!r.ok) { alert(j.error); throw Error(j.error); }
+  return j;
+}
+function login() {
+  $('app').innerHTML = `<input id="name" placeholder="Name (to register)"><input id="email" type="email" placeholder="Email">
+  <input id="pw" type="password" placeholder="Password"><input id="code" placeholder="Faculty code (faculty registration only)">
+  <button onclick="auth('login')">Log in</button> <button onclick="auth('register')">Register</button>`;
+}
+async function auth(kind) {
+  ({ token, user } = await api('/auth/' + kind, { name: $('name').value, email: $('email').value, password: $('pw').value, inviteCode: $('code').value }));
+  home();
+}
+const table = rows => rows.length ? '<div style="overflow:auto"><table border="1" cellpadding="5"><tr>' + Object.keys(rows[0]).map(k => `<th>${k}`).join('') +
+  rows.map(r => '<tr>' + Object.values(r).map(v => `<td>${esc(v)}`).join('')).join('') + '</table></div>' : '<p>Nothing yet.</p>';
+async function home() {
+  clearInterval(tick);
+  const [exams, res, notes] = await Promise.all([api('/exams'), api('/results'), api('/notifications')]);
+  const faculty = user.role === 'faculty';
+  let h = `<p>${esc(user.name)} (${user.role}) <button onclick="home()">Refresh</button> <button onclick="token=null;login()">Log out</button></p>`;
+  h += notes.map(n => `<p>🔔 ${esc(n.message)}</p>`).join('');
+  h += '<h2>Exams</h2>' + exams.map(e => `<p>${esc(e.title)}: ${e.count} questions, ${e.duration} min, ${new Date(e.start).toLocaleString()} to ${new Date(e.end).toLocaleString()}
+    ${faculty ? '' : `<button onclick="start('${e.id}')">Start exam</button>`}</p>`).join('');
+  if (faculty) {
+    const qs = await api('/questions');
+    h += `<h2>Schedule an exam</h2><input id="title" placeholder="Title"><label>Duration (minutes) <input id="dur" type="number" value="60"></label>
+    <label>Opens <input id="from" type="datetime-local"></label><label>Closes <input id="to" type="datetime-local"></label>
+    <details><summary>Questions (${qs.length}, all selected)</summary>${qs.map(q => `<label><input type="checkbox" class="q" value="${q.id}" checked> ${esc(q.text)}</label>`).join('')}</details>
+    <button onclick="publish()">Publish exam</button>
+    <h2>Add a multiple-choice question</h2><input id="qt" placeholder="Question"><input id="topic" placeholder="Topic">
+    <input id="opts" placeholder="Options, separated by commas"><label>Correct option number <input id="ans" type="number" value="1" min="1"></label>
+    <button onclick="addQ()">Add question</button>`;
+  }
+  h += '<h2>Results</h2>' + table(res.results) + '<h2>Topic accuracy (%)</h2>' + table(res.topics);
+  if (faculty) h += '<h2>Exam statistics (%)</h2>' + table(res.stats);
+  $('app').innerHTML = h;
+}
+async function publish() {
+  await api('/exams', { title: $('title').value, duration: +$('dur').value, start: new Date($('from').value || NaN), end: new Date($('to').value || NaN),
+    questionIds: [...document.querySelectorAll('.q:checked')].map(x => x.value) });
+  home();
+}
+async function addQ() {
+  await api('/questions', { type: 'mcq', text: $('qt').value, topic: $('topic').value || 'General', marks: 1, options: $('opts').value.split(',').map(s => s.trim()), answer: $('ans').value - 1 });
+  home();
+}
+async function start(id) {
+  const a = await api('/attempts/start/' + id, {}), end = Date.now() + a.remaining;
+  const save = (q, v) => api(`/attempts/${a.id}/answer`, { questionId: q, answer: v });
+  $('app').innerHTML = '<div id="timer"></div>' + a.questions.map((q, n) => `<fieldset><p>${n + 1}. ${esc(q.text)}</p>` + (q.type === 'mcq'
+    ? q.options.map((o, i) => `<label><input type="radio" name="${q.id}" value="${i}" ${a.answers[q.id] === i ? 'checked' : ''}> ${esc(o)}</label>`).join('')
+    : `<textarea name="${q.id}" rows="6" placeholder="function solve(a, b) { }">${esc(a.answers[q.id] || '')}</textarea>`) + '</fieldset>').join('') +
+    '<button id="done">Submit exam</button>';
+  let queue = Promise.resolve();
+  $('app').onchange = e => { const t = e.target; if (t.name) queue = queue.then(() => save(t.name, t.type === 'radio' ? +t.value : t.value)).catch(() => {}); };
+  const submit = async () => { clearInterval(tick); $('app').onchange = null; await queue; await api(`/attempts/${a.id}/submit`, {}); home(); };
+  $('done').onclick = () => confirm('Submit your answers?') && submit();
+  tick = setInterval(() => {
+    const s = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    $('timer').textContent = `Time left ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    if (!s) submit();
+  }, 500);
+}
+login();
+</script>

@@ -1,32 +1,39 @@
 # Online Examination and Assessment System
 
-## Project Overview
-The Online Examination and Assessment System is a web-based application designed to conduct examinations and assessments online.
+## Run
+Needs Node.js 18 or newer. No packages to install.
 
-## Objectives
-- Provide an online platform for conducting examinations.
-- Allow students to attend examinations remotely.
-- Enable faculty to create and manage examinations.
-- Automate evaluation and result generation.
-- Maintain student examination records.
+    node start.js
 
-## Project Modules
+Open http://localhost:3000
 
-### Frontend
-Contains the user interface and student/faculty interactions.
+To grade programming answers (trusted local demo only, this is not a secure sandbox):
 
-### Backend
-Handles application logic, authentication, examination management, evaluation and database operations.
+    Windows PowerShell:  $env:ALLOW_CODE="1"; node start.js
+    macOS / Linux:       ALLOW_CODE=1 node start.js
 
-## Technologies Used
-[Add your actual programming languages, frameworks and database technologies here.]
+Without it, programming answers are marked "pending" and score 0 for now.
 
-## Folder Structure
-- `Frontend/` – Frontend source code.
-- `Backend/` – Backend source code.
+## Demo (60 questions, 60 minutes)
+1. Register as faculty using the code FACULTY123.
+2. Under "Schedule an exam", enter a title and open/close times, then Publish.
+3. Log out, register as a student (leave the code blank), and start the exam.
+4. Submit, or let the timer submit. The result appears on the home page.
 
-## Team Details
-[Add team member names and roll numbers.]
+## Services
+| Service | Port | Role |
+|---|---|---|
+| Gateway | 3000 | Web page, token check, routing |
+| AuthService | 4001 | Registration and login |
+| QuestionService | 4002 | Question bank (MCQ and programming) |
+| ExamService | 4003 | Creation and scheduling |
+| AssessmentService | 4004 | Timer, autosave, evaluation |
+| ResultService | 4005 | Results and analytics |
+| NotificationService | 4006 | In-app alerts |
 
-## Project Status
-Under Development.
+## Limits of this version
+- Data is stored in JSON files in `data/` (delete the folder to reset). Use PostgreSQL in production.
+- Services talk over HTTP; a message queue would add retries.
+- Restarting logs everyone out.
+- No Admin role, question editing or manual grading yet.
+- Programming questions are added through the seed data or API, not the web page.
